@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">HomeGuard</string>
+    <string name="service_description">Returns to your chosen launcher whenever Fire OS shows the Amazon home screen.</string>
+</resources>

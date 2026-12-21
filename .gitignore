@@ -1,0 +1,22 @@
+# Personal / device-identifying data — never publish
+backup/
+screenshots/
+audit/*
+!audit/packages_3rdparty.txt
+!audit/packages_system.txt
+!audit/packages_disabled.txt
+!audit/amazon_enabled.txt
+
+# Third-party binaries
+apks/
+*.apk
+
+# Build & tooling
+apps/.gradle/
+apps/.kotlin/
+apps/build/
+apps/**/build/
+apps/local.properties
+logs/*.log
+.DS_Store
+__pycache__/
