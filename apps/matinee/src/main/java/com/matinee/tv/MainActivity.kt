@@ -48,7 +48,9 @@ class MainActivity : Activity() {
     }
     private val names by lazy { household?.take(3) ?: profiles }
     private val handles by lazy { household?.drop(3)?.take(3) ?: accounts }
-    private val films by lazy { loadCatalog(this) }
+    private var catalog: List<Film>? = null
+    /** The bundled catalog with the latest on-device availability refresh laid over it. */
+    private val films: List<Film> get() = catalog ?: Availability.apply(this, loadCatalog(this)).also { catalog = it }
     private val prefs by lazy { getSharedPreferences("household", 0) }
 
     // ---- state ------------------------------------------------------------------------------------------
@@ -56,7 +58,6 @@ class MainActivity : Activity() {
     private var returnPage = 0
     private var returnFocus: String? = null
     private var who = 0
-    private var mode = 0          // Cinema filter: 0 all, 1 both lists, 2 on our services, 3 under 2 hours, 4 search
     private var query = ""
     private var gridPage = 0
     private var hide = false
@@ -101,6 +102,7 @@ class MainActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         Images.init(this)
+        refreshAvailability()
         who = prefs.getInt("profile", 0); hide = prefs.getBoolean("hide", false)
         root = FrameLayout(this).apply { setBackgroundColor(color(ink)); clipChildren = true }
         setContentView(root)
@@ -151,6 +153,18 @@ class MainActivity : Activity() {
             if (page == 3) loadGames()
             handler.postDelayed(this, 60000)
         }
+    }
+
+    /** Every few days, refresh where each film streams (see [Availability]); applied on the next page change. */
+    private fun refreshAvailability() {
+        if (!Availability.isStale(this)) return
+        val base = loadCatalog(this)
+        Thread {
+            if (Availability.refresh(this, base)) {
+                val fresh = Availability.apply(this, base)
+                runOnUiThread { catalog = fresh }
+            }
+        }.start()
     }
 
     // ============================================================================================ backdrop
@@ -254,7 +268,7 @@ class MainActivity : Activity() {
     private fun closeDialogs() { /* dialogs are short-lived; nothing persistent to close */ }
 
     private fun navigate(n: Int) {
-        page = n; gridPage = 0; heroMatch = null; if (n != 2) { query = ""; mode = 0 }
+        page = n; gridPage = 0; heroMatch = null; 
         render(); if (n == 3) loadGames()
     }
 
@@ -344,9 +358,10 @@ class MainActivity : Activity() {
         rowsInner = inner; rowStep = 236
         val p = pool()
         val tonight = dailyShuffle(p.filter { it.streamable && it.poster != null }).sortedByDescending { it.lists == 3 }.take(24)
-        val saved = dailyShuffle(p.filter { !it.streamable && it.poster != null }).take(24)
+        val shown = tonight.toSet()
+        val saved = p.filter { it.streamable && it.poster != null && it !in shown }.sortedByDescending { it.lbRating ?: 0.0 }.take(24)
         filmRow(inner, 0, "Streaming tonight on your services", tonight, "home0")
-        filmRow(inner, 1, if (who == 0) "From your watchlists" else names[who] + "’s watchlist", saved, "home1")
+        filmRow(inner, 1, "Highest rated on Letterboxd, also free tonight", saved, "home1")
         appsRow(inner, 2)
         play.post { (stage.findViewWithTag<View>(returnFocus ?: "") ?: play).requestFocus(); returnFocus = null }
     }
@@ -479,16 +494,56 @@ class MainActivity : Activity() {
         h.title.text = f.title
         h.meta.text = f.meta
         h.summary.text = f.summary.ifBlank { "From your Letterboxd watchlist." }
-        h.availability.text = if (f.streamable || f.offers.isEmpty()) f.availability else "Not included with your subscriptions"
+        h.availability.text = f.availability
         h.play.text = when { f.included != null -> "▶  Play on ${f.included!!.service}"; f.free != null -> "▶  Free on ${f.free!!.service}"
-            f.offers.isNotEmpty() -> f.offers.first().label; else -> "Where to watch" }
+            else -> "Details" }
         setBackdrop(image(f.backdrop, "s1440"), dim = 1f)
     }
 
     // ============================================================================================== cinema
-    private fun cinemaPool(): List<Film> = pool().filter {
-        when (mode) { 1 -> it.lists == 3; 2 -> it.streamable; 3 -> it.runtime in 1..119; 4 -> it.title.contains(query, true); else -> true }
-    }.sortedWith(compareByDescending<Film> { it.lists == 3 }.thenByDescending { it.streamable }.thenBy { it.poster == null })
+    // Filters persist while the app runs. Default: only films that cost nothing extra tonight.
+    private var where = "free"                     // "free", a service name, or "all"
+    private val genreSel = linkedSetOf<String>()   // any of these
+    private var era = ""
+    private var length = ""
+    private var minRating = 0.0
+    private val langSel = linkedSetOf<String>()    // "English", "Not English", or specific languages
+
+    private val services = listOf("Netflix", "HBO Max", "Prime Video", "YouTube TV", "YouTube")
+    private val eras = listOf("2020s", "2010s", "2000s", "1990s", "1980s", "1970s", "1960s", "Before 1960")
+    private val lengths = listOf("Under 100 min", "Under 2 hours", "2 to 2½ hours", "Over 2½ hours")
+    private val ratings = listOf(3.5, 3.8, 4.0, 4.2)
+
+    private fun eraOf(f: Film) = when { f.year <= 0 -> ""; f.year < 1960 -> "Before 1960"; else -> "${f.year / 10 * 10}s" }
+    private fun lengthOk(f: Film, l: String) = when (l) {
+        "Under 100 min" -> f.runtime in 1..99; "Under 2 hours" -> f.runtime in 1..119
+        "2 to 2½ hours" -> f.runtime in 120..150; "Over 2½ hours" -> f.runtime > 150; else -> true
+    }
+    private fun whereOk(f: Film, w: String) = when (w) {
+        "all" -> true; "free" -> f.freeOffers.isNotEmpty(); else -> f.freeOffers.any { it.service == w }
+    }
+    private fun langOk(f: Film, sel: Set<String>) = sel.isEmpty() || f.language in sel ||
+        ("Not English" in sel && f.language != null && f.language != "English")
+
+    /** All active filters, except [skip] (used to count what each option of that filter would give). */
+    private fun passes(f: Film, skip: String? = null) =
+        (skip == "where" || whereOk(f, where)) &&
+        (skip == "genre" || genreSel.isEmpty() || f.genres.any { it in genreSel }) &&
+        (skip == "era" || era.isEmpty() || eraOf(f) == era) &&
+        (skip == "length" || lengthOk(f, length)) &&
+        (skip == "rating" || minRating == 0.0 || (f.lbRating ?: 0.0) >= minRating) &&
+        (skip == "language" || langOk(f, langSel)) &&
+        (query.isEmpty() || f.title.contains(query, true) || f.directors.any { it.contains(query, true) })
+
+    /** Best match: on both lists first, then free tonight, then by Letterboxd rating. */
+    private val bestMatch = compareByDescending<Film> { it.lists == 3 }
+        .thenByDescending { it.freeOffers.isNotEmpty() }
+        .thenByDescending { it.lbRating ?: 0.0 }.thenBy { it.poster == null }
+
+    private fun cinemaPool(): List<Film> = pool().filter { passes(it) }.sortedWith(bestMatch)
+
+    private fun anyFilter() = where != "free" || genreSel.isNotEmpty() || era.isNotEmpty() || length.isNotEmpty() ||
+        minRating > 0 || langSel.isNotEmpty() || query.isNotEmpty()
 
     private fun cinema() {
         scrims(1.15f)
@@ -496,19 +551,42 @@ class MainActivity : Activity() {
         val pages = (items.size + 13) / 14
         gridPage = gridPage.coerceIn(0, (pages - 1).coerceAtLeast(0))
         text(if (who == 0) "Our watchlists" else names[who] + "’s watchlist", 60, 96, 700, 56, 40, white, serif)
-        text("${items.size} films" + (if (pages > 1) "   ·   page ${gridPage + 1} of $pages" else ""), 64, 150, 500, 24, 15, gold, bold)
-        val filters = listOf("All", "Both lists", "On our services", "Under 2 hours", if (mode == 4) "“$query”" else "Search")
+        val scope = when (where) { "free" -> "free tonight on your services"; "all" -> "including rentals and unavailable"; else -> "free tonight on $where" }
+        text("${items.size} films $scope" + (if (pages > 1) "   ·   page ${gridPage + 1} of $pages" else ""), 64, 150, 900, 24, 15, gold, bold)
+
+        fun short(set: Set<String>) = set.first() + (if (set.size > 1) " +${set.size - 1}" else "")
+        val chips = listOf(
+            "where" to when (where) { "free" -> "Free tonight"; "all" -> "Everything"; else -> where },
+            "genre" to (if (genreSel.isEmpty()) "Genre" else short(genreSel)),
+            "era" to era.ifEmpty { "Era" },
+            "length" to length.ifEmpty { "Length" },
+            "rating" to (if (minRating > 0) "★ %.1f+".format(minRating) else "Rating"),
+            "language" to (if (langSel.isEmpty()) "Language" else short(langSel)),
+            "search" to (if (query.isEmpty()) "Search" else "“$query”"),
+        )
         var x = 64
-        filters.forEachIndexed { i, s ->
-            val w = textWidth(s, 14) + 34
-            button(s, x, 186, w, 38, 14, mode == i) {
-                if (i == 4) searchDialog() else { mode = i; gridPage = 0; render("filter:$i") }
-            }.tag = "filter:$i"
-            x += w + 10
+        for ((key, label) in chips) {
+            val active = when (key) { "where" -> where != "free"; "genre" -> genreSel.isNotEmpty(); "era" -> era.isNotEmpty()
+                "length" -> length.isNotEmpty(); "rating" -> minRating > 0; "language" -> langSel.isNotEmpty(); else -> query.isNotEmpty() }
+            val text = label + if (key != "search") "  ▾" else ""
+            val w = textWidth(text, 14) + 32
+            button(text, x, 186, w, 38, 14, active) { if (key == "search") searchDialog() else picker(key) }.tag = "chip:$key"
+            x += w + 8
         }
-        button(if (who == 0) "Pick for us" else "Pick for me", 1060, 186, 156, 38, 14) { pick() }
+        if (anyFilter()) {
+            button("✕  Clear", x, 186, textWidth("✕  Clear", 14) + 32, 38, 14) {
+                where = "free"; genreSel.clear(); era = ""; length = ""; minRating = 0.0; langSel.clear(); query = ""; gridPage = 0
+                render("chip:where")
+            }.tag = "chip:clear"
+        }
+        button(if (who == 0) "Help us pick" else "Help me pick", 1056, 186, 160, 38, 14) { helpPick() }.tag = "chip:help"
+
         val focusInfo = text("", 64, 684, 1150, 26, 15, grey)
-        if (items.isEmpty()) { text("No films match. Try another filter.", 64, 300, 800, 40, 20, grey); return }
+        if (items.isEmpty()) {
+            text("Nothing matches all of that. Loosen a filter, or Clear.", 64, 300, 900, 40, 20, grey)
+            stage.findViewWithTag<View>("chip:where")?.let { v -> v.post { if (stage.findFocus() == null) v.requestFocus() } }
+            return
+        }
         items.drop(gridPage * 14).take(14).forEachIndexed { i, f ->
             val col = i % 7; val row = i / 7
             val card = poster(f, 140, 210, "grid:$i") {
@@ -525,14 +603,191 @@ class MainActivity : Activity() {
                 }
             }
         }
-        if (stage.findFocus() == null) stage.findViewWithTag<View>("filter:$mode")?.let { v -> v.post { if (stage.findFocus() == null) v.requestFocus() } }
+        stage.findViewWithTag<View>("chip:where")?.let { v -> v.post { if (stage.findFocus() == null) v.requestFocus() } }
     }
 
     private fun searchDialog() {
-        val field = EditText(this).apply { setText(query); hint = "Film title" }
+        val field = EditText(this).apply { setText(query); hint = "Film title or director" }
         AlertDialog.Builder(this).setTitle("Search the watchlists").setView(field)
-            .setPositiveButton("Search") { _, _ -> query = field.text.toString().trim(); mode = if (query.isEmpty()) 0 else 4; gridPage = 0; render("grid:0") }
+            .setPositiveButton("Search") { _, _ -> query = field.text.toString().trim(); gridPage = 0; render("chip:search") }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    // ---- overlay panels (pickers and Help us pick) ----------------------------------------------------
+    /** A full-screen translucent dialog on the same 1280×720 stage, so focus stays inside it. */
+    private fun overlay(dim: String = "#B3000000", onClose: () -> Unit): Pair<android.app.Dialog, FrameLayout> {
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen)
+        val root = FrameLayout(this).apply { setBackgroundColor(color(dim)) }
+        val panel = FrameLayout(this).apply { clipChildren = false }
+        root.addView(panel, FrameLayout.LayoutParams(px(1280), px(720), Gravity.CENTER))
+        dialog.setContentView(root)
+        dialog.setOnDismissListener { onClose() }
+        return dialog to panel
+    }
+
+    private fun optionRow(parent: ViewGroup, y: Int, label: String, count: Int?, checked: Boolean, onClick: () -> Unit): FrameLayout {
+        val row = FrameLayout(this)
+        fun paint(focused: Boolean) {
+            row.background = rounded(if (focused) white else if (checked) "#33FFF8EF" else "#00000000", 10)
+            (row.getChildAt(0) as TextView).setTextColor(color(if (focused) "#141216" else white))
+            (row.getChildAt(1) as TextView).setTextColor(color(if (focused) "#5A5560" else muted))
+        }
+        row.addView(TextView(this).apply {
+            text = (if (checked) "✓   " else "     ") + label; typeface = bold; includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 17 * scale); gravity = Gravity.CENTER_VERTICAL; setPadding(px(16), 0, 0, 0)
+        }, FrameLayout.LayoutParams(-1, -1))
+        row.addView(TextView(this).apply {
+            text = count?.toString().orEmpty(); typeface = regular; includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, 15 * scale); gravity = Gravity.CENTER_VERTICAL or Gravity.END; setPadding(0, 0, px(18), 0)
+        }, FrameLayout.LayoutParams(-1, -1))
+        paint(false)
+        row.isFocusable = true
+        row.setOnFocusChangeListener { _, f -> paint(f) }
+        row.setOnClickListener { onClick() }
+        add(row, 24, y, 392, 46, parent)
+        return row
+    }
+
+    /** Side panel for one filter: every option with how many films it would leave, given the other filters. */
+    private fun picker(key: String) {
+        val base = pool().filter { passes(it, skip = key) }
+        val (dialog, panel) = overlay { gridPage = 0; render("chip:$key") }
+        val sheet = add(FrameLayout(this), 840, 0, 440, 720, panel).apply { background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(color("#F01A191E"), color("#FA141317"))) }
+        val multi = key == "genre" || key == "language"
+        val title = mapOf("where" to "Where to watch", "genre" to "Genres", "era" to "Era", "length" to "Length",
+            "rating" to "Letterboxd rating", "language" to "Language")[key]!!
+        text(title, 40, 44, 380, 44, 30, white, serif, sheet)
+        text(if (multi) "Pick any number. Counts update with your other filters." else "Counts include your other filters.",
+            40, 88, 380, 22, 13, muted, regular, sheet)
+
+        data class Opt(val label: String, val count: Int?, val checked: Boolean, val apply: () -> Unit)
+        fun options(): List<Opt> = when (key) {
+            "where" -> listOf(Opt("Free tonight (any service)", base.count { whereOk(it, "free") }, where == "free") { where = "free" }) +
+                services.map { s -> Opt(s, base.count { whereOk(it, s) }, where == s) { where = s } } +
+                Opt("Everything, incl. rentals", base.size, where == "all") { where = "all" }
+            "genre" -> listOf(Opt("Any genre", base.size, genreSel.isEmpty()) { genreSel.clear() }) +
+                base.flatMap { it.genres }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+                    .map { (g, n) -> Opt(g, n, g in genreSel) { if (!genreSel.remove(g)) genreSel.add(g) } }
+            "era" -> listOf(Opt("Any era", base.size, era.isEmpty()) { era = "" }) +
+                eras.map { e -> Opt(e, base.count { eraOf(it) == e }, era == e) { era = e } }
+            "length" -> listOf(Opt("Any length", base.size, length.isEmpty()) { length = "" }) +
+                lengths.map { l -> Opt(l, base.count { lengthOk(it, l) }, length == l) { length = l } }
+            "rating" -> listOf(Opt("Any rating", base.size, minRating == 0.0) { minRating = 0.0 }) +
+                ratings.map { r -> Opt("★ %.1f and up".format(r), base.count { (it.lbRating ?: 0.0) >= r }, minRating == r) { minRating = r } }
+            else -> listOf(Opt("Any language", base.size, langSel.isEmpty()) { langSel.clear() },
+                Opt("Not English (subtitles)", base.count { langOk(it, setOf("Not English")) }, "Not English" in langSel) {
+                    if (!langSel.remove("Not English")) langSel.add("Not English") }) +
+                base.mapNotNull { it.language }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+                    .map { (l, n) -> Opt(l, n, l in langSel) { if (!langSel.remove(l)) langSel.add(l) } }
+        }.filter { it.count != 0 || it.checked }
+
+        val scroll = ScrollView(this).apply { isVerticalScrollBarEnabled = false; clipToPadding = false }
+        val list = FrameLayout(this)
+        scroll.addView(list, FrameLayout.LayoutParams(px(440), -2))
+        add(scroll, 0, 124, 440, 520, sheet)
+        var refill: (Int) -> Unit = {}
+        fun fill(focusIndex: Int) {
+            list.removeAllViews()
+            val opts = options()
+            opts.forEachIndexed { i, o ->
+                optionRow(list, 4 + i * 52, o.label, o.count, o.checked) {
+                    o.apply()
+                    if (multi && i > 0) refill(i) else dialog.dismiss()
+                }.tag = "opt:$i"
+            }
+            add(View(this), 0, 4 + opts.size * 52 + 20, 10, 10, list)
+            list.findViewWithTag<View>("opt:$focusIndex")?.let { v -> v.post { v.requestFocus() } }
+        }
+        val done = if (multi) button("Done", 40, 656, 360, 46, 16, parent = sheet) { dialog.dismiss() } else null
+        done?.setOnKeyListener { _, code, e -> // Up from Done returns to the last option
+            if (e.action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_UP) { list.getChildAt(list.childCount - 2)?.requestFocus(); true } else false
+        }
+        val baseFill = ::fill
+        fun fillWithExit(i: Int) {
+            baseFill(i)
+            // Down from the last option moves to Done (the scroll view would otherwise keep focus)
+            list.getChildAt(list.childCount - 2)?.setOnKeyListener { _, code, e ->
+                if (done != null && e.action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_DOWN) { done.requestFocus(); true } else false
+            }
+        }
+        refill = ::fillWithExit
+        fillWithExit(options().indexOfFirst { it.checked }.coerceAtLeast(0))
+        dialog.show()
+    }
+
+    // ---- Help us pick -----------------------------------------------------------------------------------
+    private val moods = listOf(
+        "Something gripping" to { f: Film -> f.genres.any { it in setOf("Thriller", "Crime", "Action") } },
+        "Make us laugh" to { f: Film -> "Comedy" in f.genres },
+        "Something moving" to { f: Film -> f.genres.any { it in setOf("Drama", "Romance") } && "Horror" !in f.genres },
+        "Something scary" to { f: Film -> "Horror" in f.genres },
+        "Mind-bending" to { f: Film -> f.genres.any { it in setOf("Sci-Fi", "Fantasy") } },
+        "A classic" to { f: Film -> f.year in 1..1979 },
+        "Surprise us" to { _: Film -> true },
+    )
+    private val times = listOf("Under 100 minutes" to 100, "About two hours" to 135, "We have all night" to 999)
+
+    private fun helpPick() {
+        var mood = 6; var time = 2; var subtitles = true
+        val (dialog, panel) = overlay("#F20E0D10") { }
+        val box = add(FrameLayout(this), 0, 0, 1280, 720, panel)
+
+        fun step(n: Int) {
+            box.removeAllViews()
+            val title = listOf("What are you in the mood for?", "How much time do you have?", "Subtitles tonight?")[n]
+            text("HELP ${if (who == 0) "US" else "ME"} PICK   ·   ${n + 1} OF 3", 0, 150, 1280, 24, 14, gold, bold, box).gravity = Gravity.CENTER
+            text(title, 0, 180, 1280, 70, 46, white, serif, box).gravity = Gravity.CENTER
+            val labels = when (n) { 0 -> moods.map { it.first }; 1 -> times.map { it.first }; else -> listOf("Subtitles are fine", "English only") }
+            val cols = if (labels.size > 4) 4 else labels.size
+            val w = 250; val gap = 20
+            labels.forEachIndexed { i, l ->
+                val r = i / cols; val c = i % cols
+                val inRow = minOf(cols, labels.size - r * cols)
+                val x0 = 640 - (inRow * w + (inRow - 1) * gap) / 2
+                val b = button(l, x0 + c * (w + gap), 300 + r * 76, w, 56, 18, parent = box) {
+                    when (n) { 0 -> { mood = i; step(1) }; 1 -> { time = i; step(2) }; else -> { subtitles = i == 0; results(box, dialog, mood, time, subtitles) } }
+                }
+                if (i == 0) b.post { b.requestFocus() }
+            }
+        }
+        step(0)
+        dialog.show()
+    }
+
+    private fun suggestions(mood: Int, time: Int, subtitles: Boolean, avoid: Set<Film>): List<Film> {
+        val free = pool().filter { it.freeOffers.isNotEmpty() && it !in avoid }
+        val maxMinutes = times[time].second
+        fun ok(f: Film, strict: Int) = (strict < 1 || moods[mood].second(f)) && (strict < 2 || f.runtime in 1..maxMinutes) &&
+            (subtitles || f.language == null || f.language == "English")
+        val rnd = Random(System.nanoTime())
+        fun rank(list: List<Film>) = list.sortedByDescending { (it.lbRating ?: 3.2) + (if (it.lists == 3) 0.3 else 0.0) + rnd.nextDouble() * 0.6 }
+        // Strict first; relax length, then mood, if there aren't three.
+        return (rank(free.filter { ok(it, 2) }) + rank(free.filter { ok(it, 1) }) + rank(free.filter { ok(it, 0) })).distinct().take(3)
+    }
+
+    private fun results(box: FrameLayout, dialog: android.app.Dialog, mood: Int, time: Int, subtitles: Boolean, avoid: Set<Film> = emptySet()) {
+        box.removeAllViews()
+        val picks = suggestions(mood, time, subtitles, avoid)
+        text("TONIGHT, TRY ONE OF THESE", 0, 60, 1280, 24, 14, gold, bold, box).gravity = Gravity.CENTER
+        text(moods[mood].first + "   ·   " + times[time].first.lowercase() + (if (subtitles) "" else "   ·   English only"),
+            0, 88, 1280, 40, 22, grey, regular, box).gravity = Gravity.CENTER
+        if (picks.isEmpty()) { text("Nothing free fits that tonight.", 0, 300, 1280, 50, 30, white, serif, box).gravity = Gravity.CENTER }
+        val w = 220; val gap = 70
+        val x0 = 640 - (picks.size * w + (picks.size - 1) * gap) / 2
+        picks.forEachIndexed { i, f ->
+            val x = x0 + i * (w + gap)
+            val card = poster(f, w, 330, "pick:$i") {}
+            card.setOnClickListener { dialog.dismiss(); openFilm(f, stage.findFocus()?.tag as? String ?: "chip:help") }
+            add(card, x, 150, w, 330, box)
+            text(f.title, x - 30, 496, w + 60, 30, 20, white, serif, box).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+            text(listOfNotNull(f.year.takeIf { it > 0 }?.toString(), f.runtime.takeIf { it > 0 }?.let { "${it / 60}h ${it % 60}m" },
+                f.lbRating?.let { "★ %.1f".format(it) }).joinToString("  ·  "), x - 30, 528, w + 60, 22, 14, grey, regular, box).gravity = Gravity.CENTER
+            text(f.availability, x - 30, 552, w + 60, 22, 13, gold, bold, box).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+            if (i == 0) card.post { card.requestFocus() }
+        }
+        button("Three more", 640 - 210, 610, 200, 48, 16, parent = box) { results(box, dialog, mood, time, subtitles, avoid + picks) }
+        button("Start over", 640 + 10, 610, 200, 48, 16, parent = box) { dialog.dismiss(); helpPick() }
     }
 
     // ================================================================================================ film
@@ -552,11 +807,13 @@ class MainActivity : Activity() {
             setAutoSizeTextTypeUniformWithConfiguration(px(30), px(58), 2, TypedValue.COMPLEX_UNIT_PX)
         }
         text(f.meta, 64, 270, 820, 28, 17, grey)
-        text(f.summary.ifBlank { "No synopsis available." }, 64, 308, 640, 150, 18, grey).apply {
+        text(listOfNotNull(f.directors.takeIf { it.isNotEmpty() }?.let { "Directed by " + it.joinToString(" & ") }, f.language,
+            f.countries.take(3).joinToString(", ").ifEmpty { null }).joinToString("    ·    "), 64, 300, 820, 24, 15, muted)
+        text(f.summary.ifBlank { "No synopsis available." }, 64, 334, 640, 132, 18, grey).apply {
             gravity = Gravity.TOP; maxLines = 5; ellipsize = TextUtils.TruncateAt.END; setLineSpacing(0f, 1.2f)
         }
         // One button per service (best offer each), then the rest
-        val offers = f.offers.distinctBy { it.service }.take(3)
+        val offers = f.freeOffers.distinctBy { it.service }.take(3)
         var x = 64
         var first: View? = null
         offers.forEach { o ->
@@ -567,8 +824,10 @@ class MainActivity : Activity() {
             x += w + 12
         }
         if (offers.isEmpty()) {
-            text(f.elsewhere.takeIf { it.isNotEmpty() }?.let { "Streaming on " + it.joinToString(", ") + " — not on your services." }
-                ?: "Not streaming on your services right now.", 64, 478, 900, 48, 17, gold, bold)
+            text(when {
+                f.offers.isNotEmpty() -> "Not free on your services right now (rent or buy only on ${f.offers.first().service})."
+                f.elsewhere.isNotEmpty() -> "Streaming on " + f.elsewhere.joinToString(", ") + " — not on your services."
+                else -> "Not streaming on your services right now." }, 64, 478, 900, 48, 17, gold, bold)
         }
         val back = button("Back", if (offers.isEmpty()) 64 else x, if (offers.isEmpty()) 540 else 478, 110, 48, 16) { onBackPressed() }
         button("Another pick", (if (offers.isEmpty()) 64 else x) + 122, if (offers.isEmpty()) 540 else 478, 160, 48, 16) { pick(skip = f) }
@@ -579,13 +838,13 @@ class MainActivity : Activity() {
     }
 
     private fun watch(f: Film) {
-        val o = f.included ?: f.free ?: f.offers.firstOrNull()
+        val o = f.included ?: f.free
         if (o == null || !Launch.play(this, o)) openFilm(f, "hero:play")
     }
 
     private fun pick(skip: Film? = null) {
         val base = if (page == 2) cinemaPool() else pool()
-        val choices = base.filter { it != skip && it.streamable }.ifEmpty { base.filter { it != skip } }
+        val choices = base.filter { it != skip && it.freeOffers.isNotEmpty() }
         val f = choices.randomOrNull() ?: return toast("Nothing else to pick from here.")
         if (page != 6) { returnPage = page; returnFocus = stage.findFocus()?.tag as? String }
         filmShown = f; page = 6; render()
@@ -938,7 +1197,7 @@ class MainActivity : Activity() {
     private fun profileMenu() {
         AlertDialog.Builder(this).setTitle("Who’s watching?")
             .setItems(names.mapIndexed { i, n -> n + "    " + handles.getOrElse(i) { "" } }.toTypedArray()) { _, i ->
-                who = i; gridPage = 0; query = ""; mode = 0; current = null; heroMatch = null
+                who = i; gridPage = 0; current = null; heroMatch = null
                 prefs.edit().putInt("profile", who).apply(); render()
             }.show()
     }

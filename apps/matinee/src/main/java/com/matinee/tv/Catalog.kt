@@ -24,7 +24,11 @@ data class Film(
     val title: String, val year: Int, val lists: Int, val runtime: Int, val genres: List<String>,
     val summary: String, val poster: String?, val backdrop: String?, val imdb: Double?,
     val offers: List<Offer>, val elsewhere: List<String>,
+    val lbRating: Double? = null, val language: String? = null, val countries: List<String> = emptyList(),
+    val directors: List<String> = emptyList(), val jw: String? = null,
 ) {
+    /** Offers that cost nothing extra: included in a household subscription or free with ads. */
+    val freeOffers: List<Offer> get() = offers.filter { it.type == "flatrate" || it.type == "ads" || it.type == "free" }
     val included: Offer? get() = offers.firstOrNull { it.type == "flatrate" }
     val free: Offer? get() = offers.firstOrNull { it.type == "ads" || it.type == "free" }
     val streamable: Boolean get() = included != null || free != null
@@ -33,7 +37,7 @@ data class Film(
     val availability: String
         get() = included?.let { "Included with ${it.service}" }
             ?: free?.let { "Free with ads on ${it.service}" }
-            ?: offers.firstOrNull()?.label
+            ?: offers.firstOrNull()?.let { "Rent or buy only (${it.service})" }
             ?: elsewhere.firstOrNull()?.let { "Streaming on $it" }
             ?: "Not streaming right now"
 
@@ -42,7 +46,7 @@ data class Film(
             year.takeIf { it > 0 }?.toString(),
             runtime.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
             genres.take(2).joinToString(" · ").ifEmpty { null },
-            imdb?.let { "IMDb " + (if (it % 1.0 == 0.0) it.toInt().toString() else "%.1f".format(it)) },
+            lbRating?.let { "★ %.1f".format(it) } ?: imdb?.let { "IMDb " + (if (it % 1.0 == 0.0) it.toInt().toString() else "%.1f".format(it)) },
         ).joinToString("    ·    ")
 }
 
@@ -72,6 +76,8 @@ private fun parse(o: JSONObject): Film {
         o.getString("title"), o.optInt("year"), o.optInt("lists", 1), o.optInt("runtime"), strings("genres"),
         o.optString("summary"), o.optString("poster").ifBlank { null }, strings("backdrops").firstOrNull(),
         o.optDouble("imdb").takeIf { !it.isNaN() }, offers, strings("elsewhere"),
+        o.optDouble("lbRating").takeIf { !it.isNaN() }, o.optString("language").takeIf { it.isNotBlank() && it != "null" },
+        strings("countries"), strings("directors"), o.optString("jw").takeIf { it.isNotBlank() && it != "null" },
     )
 }
 

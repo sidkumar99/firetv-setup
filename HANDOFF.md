@@ -150,8 +150,28 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
      basketball (today/tomorrow) and the household teams' schedules; full ESPN logos (500-dark via the combiner),
      team colours. Networks map to apps in `Sports.serviceFor` (YouTube TV base channels, Prime Video, Netflix, HBO Max).
      Overlapping Sunday CBS/Fox NFL games are flagged regional. Today refreshes every minute while the page is open, later days every 30 min.
+   - Cinema (v0.7): filter bar (Where — default "Free tonight", i.e. included or free with ads; Genre (multi),
+     Era, Length, Letterboxd rating, Language (multi, incl. "Not English"), Search by title or director, Clear) with
+     side panels that show live counts; "Help us pick" (mood → time → subtitles → 3 suggestions); Best match = both
+     lists, then Letterboxd rating. Paid (rent/buy) offers are hidden app-wide by the owner's request.
+   - Catalog now also has Letterboxd rating, primary language, countries and director (public film pages, cached in
+     tools/.cache/letterboxd.json). `build_catalog.py ... --refresh` re-checks JustWatch availability for every film.
+   - On-device availability refresh (`Availability.kt`): every 3 days, ~10 batched JustWatch requests by public title
+     ID → filesDir/availability.json, laid over the bundled catalog. Service mapping is prefix-based (catches
+     "with Ads" variants); keep `Availability.serviceFor` and `service_for` in build_catalog.py in step.
    - Spotify Listening Room works (notification access granted, ROLLBACK #30): art, title/artist/album, progress, album-tinted background.
-   - Remaining: a day of real use, then the HomeGuard health check.
+   - Remaining (as of 2026-12-21, 2 AM):
+     1. Owner to check "Play on Netflix" lands on the film page (FLAG_SECURE — can't screenshot). Try Ad Astra.
+     2. Owner: which of Peacock / Paramount+ / Hulu / Disney+ / Sling are paid for? If any, add to
+        `Sports.serviceFor` (e.g. NBA on Peacock, CBS games on Paramount+) and to the film services.
+     3. NBCSN: unknown whether YouTube TV carries it (Knicks games); currently shown as "may not be on your services".
+     4. Cinema: final look at the darker "Help us pick" overlay was not screenshotted before handoff; check
+        `Something scary` → English only flow. Verify the first on-device availability refresh ran
+        (`adb shell run-as com.matinee.tv.dev ls -l files/`).
+     5. 4 films are on HBO Max only via the Amazon channel per JustWatch (Sing Sing, The Lighthouse, Girls Trip,
+        Freaky Tales) — counted as not on services; they may in fact be in the HBO Max app.
+     6. After a day of real use: HomeGuard health check (`adb logcat -d -s HomeGuard | grep fallback`) BEFORE any bench_home run.
+     7. Optional: Live TV channel sync off; identify the idle ADB peer 192.168.1.222.
 
 ### Needs the owner (can't be done remotely)
 - Sign in at **amazon.com/privacyprefs** to opt out of cross-context behavioural ads.

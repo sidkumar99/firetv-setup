@@ -3,9 +3,11 @@
 
 For every film in lists.json, look up title + year on JustWatch US (public GraphQL API, no account or key)
 and keep: poster/backdrop paths, synopsis, runtime, genres, scores, and offers for the household's services.
-Only titles and years are sent. Results are cached in tools/.cache so re-runs only fetch new films.
+Only titles and years are sent. Then each film's public Letterboxd page (its boxd.it link, no account) gives the
+average rating, primary language, countries and director. Results are cached in tools/.cache so re-runs only
+fetch new films.
 
-Usage: python3 build_catalog.py <lists.json> <out catalog.json>
+Usage: python3 build_catalog.py <lists.json> <out catalog.json> [--refresh]   (--refresh re-checks availability for every film)
 """
 import json, sys, time, re, difflib, unicodedata, urllib.request, pathlib
 
@@ -17,13 +19,21 @@ QUERY = """query($country:Country!,$language:Language!,$first:Int!,$filter:Title
   offers(country:$country,platform:WEB){ monetizationType presentationType standardWebURL deeplinkURL(platform:ANDROID_TV)
    retailPrice(language:$language) package{clearName technicalName} } } } } }"""
 
-# JustWatch package technicalName -> the household's service label. Everything else is summarised as "elsewhere".
-SERVICES = {"netflix": "Netflix", "max": "HBO Max", "amazonprime": "Prime Video", "amazon": "Prime Video",
-            "youtube": "YouTube", "youtubefree": "YouTube", "youtubepremium": "YouTube"}
 GENRES = {"act": "Action", "ani": "Animation", "cmy": "Comedy", "crm": "Crime", "doc": "Documentary", "drm": "Drama",
           "fml": "Family", "fnt": "Fantasy", "hst": "History", "hrr": "Horror", "msc": "Music", "trl": "Thriller",
           "rma": "Romance", "scf": "Sci-Fi", "spt": "Sport", "war": "War", "wsn": "Western", "eur": "European",
           "rly": "Reality"}
+def service_for(tech):
+    """JustWatch package technicalName -> household service. Prefixes catch the "with ads" and kids variants.
+    Keep in step with Availability.serviceFor in the app."""
+    if tech.startswith("netflix"): return "Netflix"
+    if tech == "max" or tech.startswith("hbomax"): return "HBO Max"
+    if tech.startswith("amazonprime") or tech == "amazon": return "Prime Video"
+    if tech == "youtubetv": return "YouTube TV"
+    if tech in ("youtubefree", "youtube"): return "YouTube"
+    return None
+
+
 # Letterboxd export rows with a missing year
 # Known alternate release titles (normalised), so the stricter similarity check still accepts them
 ALIASES = {"the count of monte cristo": ("le comte de monte cristo",)}
@@ -77,7 +87,7 @@ def condense(node):
     for o in node["offers"]:
         tech = o["package"]["technicalName"]
         kind = o["monetizationType"]
-        svc = SERVICES.get(tech)
+        svc = service_for(tech)
         if svc is None:
             if kind == "FLATRATE":
                 elsewhere.add(o["package"]["clearName"])
@@ -94,7 +104,28 @@ def condense(node):
             "runtime": c["runtime"] or 0, "genres": [GENRES.get(g["shortName"], g["shortName"]) for g in c["genres"]],
             "poster": c["posterUrl"], "backdrops": [b["backdropUrl"] for b in c["backdrops"][:4]],
             "imdb": (c["scoring"] or {}).get("imdbScore"), "imdbId": (c["externalIds"] or {}).get("imdbId"),
-            "tmdbId": (c["externalIds"] or {}).get("tmdbId"), "offers": out, "elsewhere": sorted(elsewhere)[:4]}
+            "tmdbId": (c["externalIds"] or {}).get("tmdbId"), "offers": out, "elsewhere": sorted(elsewhere)[:6]}
+
+
+UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+
+
+def letterboxd(url):
+    """Public film page → {rating, ratings, language, countries, directors}."""
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "text/html"})
+    html = urllib.request.urlopen(req, timeout=20).read().decode("utf-8", "replace")
+    def block(heading):
+        m = re.search(r"<h3><span>" + heading + r"</span></h3>\s*<div class=\"text-sluglist\">(.*?)</div>", html, re.S)
+        return [re.sub(r"\s+", " ", t).strip() for t in re.findall(r'class="text-slug">([^<]+)<', m.group(1))] if m else []
+    rating = re.search(r'"ratingValue":([0-9.]+)', html)
+    count = re.search(r'"ratingCount":([0-9]+)', html)
+    directors = []
+    for d in re.findall(r'href="/director/[^"]+"[^>]*class="contributor[^"]*">([^<]+)<', html):
+        if d not in directors:
+            directors.append(d)
+    return {"lbRating": float(rating.group(1)) if rating else None, "lbCount": int(count.group(1)) if count else 0,
+            "language": (block("Primary Language") or block("Language") or [None])[0],
+            "countries": block("Countries") or block("Country"), "directors": directors[:2]}
 
 
 def main(src, dst):
@@ -103,11 +134,14 @@ def main(src, dst):
     cache_dir.mkdir(exist_ok=True)
     cache_file = cache_dir / "justwatch.json"
     cache = json.load(open(cache_file)) if cache_file.exists() else {}
+    lb_file = cache_dir / "letterboxd.json"
+    lb = json.load(open(lb_file)) if lb_file.exists() else {}
     catalog, misses = [], []
     for i, f in enumerate(films):
         f = dict(f, year=YEAR_FIX.get(f["title"], f["year"]))
         key = f"{f['title']}|{f['year']}"
-        if cache.get(key) is None:
+        if cache.get(key) is None or (REFRESH and key not in refreshed):
+            refreshed.add(key)
             for attempt in range(3):
                 try:
                     node = search(f["title"], f["year"])
@@ -133,8 +167,20 @@ def main(src, dst):
             row["elsewhere"] = [e for e in row["elsewhere"] if not any(h in e.lower() for h in household)]
         else:
             misses.append(key)
+        if f["id"] not in lb:
+            for attempt in range(3):
+                try:
+                    lb[f["id"]] = letterboxd(f["id"]); break
+                except Exception as e:
+                    print(f"  letterboxd retry {f['title']}: {e}", file=sys.stderr)
+                    time.sleep(3 + attempt * 5)
+            time.sleep(1.0)  # be polite: one page a second
+            if i % 25 == 0:
+                json.dump(lb, open(lb_file, "w"))
+        row.update(lb.get(f["id"]) or {})
         catalog.append(row)
     json.dump(cache, open(cache_file, "w"))
+    json.dump(lb, open(lb_file, "w"))
     json.dump(catalog, open(dst, "w"), ensure_ascii=False, separators=(",", ":"))
     have = sum(1 for r in catalog if r.get("poster"))
     print(f"{len(catalog)} films, {have} with posters, {len(misses)} unmatched", file=sys.stderr)
@@ -142,5 +188,9 @@ def main(src, dst):
         print("  unmatched:", m, file=sys.stderr)
 
 
+REFRESH = "--refresh" in sys.argv
+refreshed = set()
+
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    main(args[0], args[1])
