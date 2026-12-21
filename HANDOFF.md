@@ -147,7 +147,7 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
    - Deep links verified: Prime Video (detail page), HBO Max (profile picker, then the film). **Netflix unverified** —
      its screen is FLAG_SECURE, so the owner has to look. YouTube TV has no film links: it opens the app.
    - Spotify Listening Room works (notification access granted, ROLLBACK #30): art, title/artist/album, progress, album-tinted background.
-   - Remaining:      a day of real use, then the HomeGuard health check.
+   - Remaining: a day of real use, then the HomeGuard health check.
 
 ### Needs the owner (can't be done remotely)
 - Sign in at **amazon.com/privacyprefs** to opt out of cross-context behavioural ads.
