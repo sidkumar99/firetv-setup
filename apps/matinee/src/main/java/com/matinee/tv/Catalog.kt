@@ -1,21 +1,81 @@
 package com.matinee.tv
 
-data class Film(val image:Int,val title:String,val year:Int,val minutes:Int,val service:String,val lists:Int,val summary:String)
-val profiles=listOf("Together","Profile A","Profile B")
-val accounts=listOf("Household","First profile","Second profile")
-val services=listOf("All services","HBO Max","Netflix","Prime Video")
-val films=listOf(
- Film(0,"Dune: Part Two",2024,166,"HBO Max",3,"Paul must choose between the woman he loves and the fate of a desert world."),
- Film(1,"Past Lives",2023,106,"Netflix",3,"Two childhood friends reunite in New York after decades apart."),
- Film(2,"The Grand Budapest Hotel",2014,99,"Prime Video",1,"A concierge and a lobby boy become unlikely art thieves."),
- Film(3,"Interstellar",2014,169,"Netflix",3,"A pilot leaves his family to search for a new home for humanity."),
- Film(7,"Arrival",2016,116,"Prime Video",2,"A linguist races to understand twelve mysterious visitors."),
- Film(8,"La La Land",2016,128,"Netflix",1,"A pianist and an actress chase their dreams in Los Angeles."),
- Film(6,"Coco",2017,105,"HBO Max",2,"A musician follows a family mystery into the Land of the Dead."),
- Film(4,"Luther: The Fallen Sun",2023,129,"Netflix",3,"A detective escapes prison to finish an unsolved case.")
-)
-fun shortlist(profile:Int,filter:Int=0,provider:Int=0)=films.filter {
- (profile==0 || it.lists and profile !=0) && (filter!=1 || it.lists==3) &&
- (filter!=2 || it.minutes<120) && (provider==0 || it.service==services[provider])
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** One way to watch a film on a household service. [type] is flatrate, ads, free, rent or buy. */
+data class Offer(val service: String, val type: String, val price: String?, val deeplink: String?, val url: String?) {
+    val label: String
+        get() = when (type) {
+            "flatrate" -> "Play on $service"
+            "ads", "free" -> "Watch free on $service"
+            "rent" -> "Rent on $service" + (price?.let { " · $it" } ?: "")
+            "buy" -> "Buy on $service" + (price?.let { " · $it" } ?: "")
+            else -> "Open $service"
+        }
 }
-data class Game(val league:String,val first:String,val second:String,val a:String,val b:String,val score:String,val time:String,val network:String)
+
+/**
+ * A film from the Letterboxd watchlists. [lists] is a bit set: 1 = first profile, 2 = second, 3 = both.
+ * Artwork paths are JustWatch image templates; see [image].
+ */
+data class Film(
+    val title: String, val year: Int, val lists: Int, val runtime: Int, val genres: List<String>,
+    val summary: String, val poster: String?, val backdrop: String?, val imdb: Double?,
+    val offers: List<Offer>, val elsewhere: List<String>,
+) {
+    val included: Offer? get() = offers.firstOrNull { it.type == "flatrate" }
+    val free: Offer? get() = offers.firstOrNull { it.type == "ads" || it.type == "free" }
+    val streamable: Boolean get() = included != null || free != null
+
+    /** "Included with HBO Max", "Rent on Prime Video · $3.99", or where else it streams. */
+    val availability: String
+        get() = included?.let { "Included with ${it.service}" }
+            ?: free?.let { "Free with ads on ${it.service}" }
+            ?: offers.firstOrNull()?.label
+            ?: elsewhere.firstOrNull()?.let { "Streaming on $it" }
+            ?: "Not streaming right now"
+
+    val meta: String
+        get() = listOfNotNull(
+            year.takeIf { it > 0 }?.toString(),
+            runtime.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}m" else "${it}m" },
+            genres.take(2).joinToString(" · ").ifEmpty { null },
+            imdb?.let { "IMDb " + (if (it % 1.0 == 0.0) it.toInt().toString() else "%.1f".format(it)) },
+        ).joinToString("    ·    ")
+}
+
+/** JustWatch image URL for a template path such as /poster/123/{profile}/slug.{format}. */
+fun image(path: String?, profile: String): String? =
+    path?.let { "https://images.justwatch.com" + it.replace("{profile}", profile).replace("{format}", "webp") }
+
+/** Loads catalog.json (built by tools/build_catalog.py); falls back to the bare watchlist snapshot. */
+fun loadCatalog(ctx: Context): List<Film> = runCatching {
+    val rows = JSONArray(ctx.assets.open("catalog.json").bufferedReader().use { it.readText() })
+    (0 until rows.length()).map { parse(rows.getJSONObject(it)) }
+}.recoverCatching {
+    val rows = JSONArray(ctx.assets.open("lists.json").bufferedReader().use { it.readText() })
+    (0 until rows.length()).map { parse(rows.getJSONObject(it)) }
+}.getOrDefault(emptyList())
+
+private fun parse(o: JSONObject): Film {
+    fun strings(key: String) = o.optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+    val offers = o.optJSONArray("offers")?.let { a ->
+        (0 until a.length()).map { a.getJSONObject(it) }.map {
+            Offer(it.getString("service"), it.getString("type"), it.optString("price").ifBlank { null }?.takeIf { p -> p != "null" },
+                it.optString("deeplink").takeIf { d -> d.isNotBlank() && d != "null" },
+                it.optString("url").takeIf { u -> u.isNotBlank() && u != "null" })
+        }
+    }.orEmpty()
+    return Film(
+        o.getString("title"), o.optInt("year"), o.optInt("lists", 1), o.optInt("runtime"), strings("genres"),
+        o.optString("summary"), o.optString("poster").ifBlank { null }, strings("backdrops").firstOrNull(),
+        o.optDouble("imdb").takeIf { !it.isNaN() }, offers, strings("elsewhere"),
+    )
+}
+
+val profiles = listOf("Together", "Profile A", "Profile B")
+val accounts = listOf("Household", "First profile", "Second profile")
+
+data class Game(val league: String, val first: String, val second: String, val a: String, val b: String, val score: String, val time: String, val network: String)

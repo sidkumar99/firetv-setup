@@ -7,12 +7,16 @@
   <intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
  </queries>
  <application android:label="Matinée" android:icon="@drawable/icon" android:banner="@drawable/banner" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
-  <activity android:name=".MainActivity" android:banner="@drawable/banner" android:icon="@drawable/icon" android:label="Matinée" android:exported="true" android:screenOrientation="landscape">
+  <activity android:name=".MainActivity" android:banner="@drawable/banner" android:icon="@drawable/icon" android:label="Matinée" android:exported="true" android:screenOrientation="landscape" android:launchMode="singleTask" android:stateNotNeeded="true" android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|uiMode|density">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>
     <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
     <category android:name="android.intent.category.LAUNCHER"/>
    </intent-filter>
   </activity>
+  <service android:name=".MediaListener" android:exported="false" android:label="Matinée now playing"
+   android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+   <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+  </service>
  </application>
 </manifest>

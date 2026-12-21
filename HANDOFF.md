@@ -137,10 +137,18 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
    from its official GitHub; set as screensaver via `settings put secure screensaver_components …`
    (current: `com.amazon.ftv.screensaver/.app.services.ScreensaverService`).~~ Aerial Views runs; remaining: set `screen_off_timeout` < `sleep_timeout` (see SETTINGS.md). Paintings / pixel-art / photography collections aren't in its built-in sources; add later through "Custom feeds" or the Phase 7 app. Its "Projectivy Integration" can feed these videos to Projectivy live wallpapers (needs Premium).
 5. Optional: turn off Live TV channel sync for Tubi/Pluto/Sling/Peacock (Settings › Live TV).
-6. **Custom app (Phase 7, not started):** Kotlin + Compose for TV (tv-material 1.1.0) in `apps/` as a new module;
-   minSdk 28, 32-bit device. First slice: Letterboxd watchlist import (CSV export or RSS) + streaming availability
-   (included vs rent/buy) + filters + "pick for me" + deep links. Then sports dashboard, ambient collections,
-   recommendations. Keep Projectivy as launcher; HomeGuard's `target` can later point at the custom app.
+6. 🟡 **Matinée (Phase 7) — v0.5 is the home screen** (ROLLBACK #29). Module `apps/matinee` (plain Views on a
+   1280×720 virtual stage, not Compose). Dev build `com.matinee.tv.dev`; the owner's original `com.matinee.tv` v0.4
+   stays installed. Build: `cd apps && JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home ./gradlew :matinee:assembleDebug`.
+   - Catalog: `apps/matinee/tools/build_catalog.py` looks up each watchlist film (title + year only) on JustWatch's public
+     GraphQL → `src/main/assets/catalog.json` (378 films, 370 posters, offers + deep links). The 378-film list and
+     household names live in `private-assets/` (gitignored; copy from ~/Desktop/Matinee-Dev). Re-run the script to refresh availability.
+   - Images come from images.justwatch.com at runtime, cached in memory (24 MB) and on disk (≤120 MB, `cacheDir/img`).
+   - Deep links verified: Prime Video (detail page), HBO Max (profile picker, then the film). **Netflix unverified** —
+     its screen is FLAG_SECURE, so the owner has to look. YouTube TV has no film links: it opens the app.
+   - Remaining: Spotify Listening Room shows now-playing only after notification access is granted to
+     `com.matinee.tv.dev/com.matinee.tv.MediaListener` (ask the owner first: `cmd notification allow_listener com.matinee.tv.dev/com.matinee.tv.MediaListener`);
+     a day of real use, then the HomeGuard health check.
 
 ### Needs the owner (can't be done remotely)
 - Sign in at **amazon.com/privacyprefs** to opt out of cross-context behavioural ads.

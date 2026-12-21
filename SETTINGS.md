@@ -29,15 +29,15 @@ Legend: **bold** = changed by us · *(default)* = factory/pre-existing value, de
 
 | Setting | Value |
 |---|---|
-| Launcher | Projectivy 4.74 (free), sideloaded |
+| Launcher | **Matinée v0.5** (`com.matinee.tv.dev`, built from apps/matinee); Projectivy 4.74 (free) kept as fallback |
 | Real HOME activity | Amazon `com.amazon.tv.launcher` *(protected — cannot be changed without root)* |
 | Accessibility services | **`dev.firetv.homeguard/dev.firetv.homeguard.GuardService` only** (Projectivy's own service disabled) |
 | `global alarm_manager_constants` | **`min_futurity=0`** (required for HomeGuard's fast path) |
 | Deviceidle whitelist | **`dev.firetv.homeguard`** |
 | AppOps `GET_USAGE_STATS` (HomeGuard) | **allow** (fallback detector) |
-| HomeGuard config | target `com.spocky.projengmenu/.ui.home.MainActivity`, debug **off**, no key remaps |
-| Fire OS Settings access | Projectivy ⚙ › Android settings (HomeGuard lets it stay open) |
-| Result | HOME → Projectivy in ~250–800 ms; survives reboot |
+| HomeGuard config | target **`com.matinee.tv.dev/com.matinee.tv.MainActivity`** (was Projectivy; ROLLBACK #29), debug **off**, no key remaps |
+| Fire OS Settings access | Matinée › Apps row › Settings, or Apps page › Fire TV Settings (HomeGuard lets it stay open); Projectivy also reachable from both |
+| Result | HOME → Matinée Home in ~350–710 ms (bench_home, 2026-12-21) |
 
 ## Privacy & ads
 
