@@ -2,7 +2,7 @@
 
 Status as of 2026-12-20. Goal: turn the living-room Fire TV into a fast, ad-light, Apple TV–style
 ("Liquid Glass") entertainment system, then build a custom Android TV app on it.
-Every change made to the device is in [`ROLLBACK.md`](ROLLBACK.md) with its undo command — read that next.
+Current values of every setting: [`SETTINGS.md`](SETTINGS.md) (`./check.sh` verifies them live). Every change made to the device is in [`ROLLBACK.md`](ROLLBACK.md) with its undo command.
 
 ---
 

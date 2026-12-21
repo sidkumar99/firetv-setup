@@ -4,6 +4,7 @@ Turning a Fire TV Edition television (Toshiba 50C350LU, Fire OS 7.7 / Android 9)
 Apple TV–style home theater — without root.
 
 - **[HANDOFF.md](HANDOFF.md)** — current state, key findings, and next steps. Start here.
+- **[SETTINGS.md](SETTINGS.md)** — the current value of every setting; `./check.sh` verifies them live.
 - **[ROLLBACK.md](ROLLBACK.md)** — every change made to the device, with the command to undo it.
 - **[apps/homeguard](apps/homeguard)** — a ~30 KB accessibility service that sends the HOME button to a custom
   launcher (Projectivy) in ~250–800 ms instead of 1.4–5 s, by launching through an `AlarmManager` PendingIntent
