@@ -600,9 +600,14 @@ class MainActivity : Activity() {
         val grid = FrameLayout(this).apply { clipChildren = false }
         scroll.addView(grid, FrameLayout.LayoutParams(px(1280), -2))
         add(scroll, 0, 160, 1280, 560)
-        val entries = listOf(Triple("Fire TV Settings", null as String?, { Launch.settings(this); Unit }),
-            Triple("Projectivy", Launch.installed(this, "Projectivy"), { Launch.open(this, "Projectivy"); Unit })) +
-            Launch.all(this).filter { it.pkg != "com.spocky.projengmenu" }.map { a -> Triple(a.label, a.pkg as String?, { Launch.openPackage(this, a.pkg); Unit }) }
+        // Household favourites first, in this order; then Settings and Projectivy; then everything else A–Z
+        val favourites = listOf("Netflix", "HBO Max", "Prime Video", "YouTube TV", "YouTube")
+            .mapNotNull { n -> Launch.installed(this, n)?.let { pkg -> Triple(n, pkg as String?, { Launch.openPackage(this, pkg); Unit }) } }
+        val pinned = favourites.mapNotNull { it.second }.toSet() + "com.spocky.projengmenu"
+        val entries = favourites +
+            listOf(Triple("Fire TV Settings", null as String?, { Launch.settings(this); Unit }),
+                Triple("Projectivy", Launch.installed(this, "Projectivy"), { Launch.open(this, "Projectivy"); Unit })) +
+            Launch.all(this).filter { it.pkg !in pinned }.map { a -> Triple(a.label, a.pkg as String?, { Launch.openPackage(this, a.pkg); Unit }) }
         entries.forEachIndexed { i, (label, pkg, action) ->
             val col = i % 5; val row = i / 5
             add(appTile(label, pkg, 210, 118, "app:$i", action), 64 + col * 230, 16 + row * 168, 210, 118, grid)
