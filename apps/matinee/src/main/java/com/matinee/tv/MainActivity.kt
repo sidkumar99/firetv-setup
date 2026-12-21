@@ -59,16 +59,11 @@ class MainActivity : Activity() {
     private var mode = 0          // Cinema filter: 0 all, 1 both lists, 2 on our services, 3 under 2 hours, 4 search
     private var query = ""
     private var gridPage = 0
-    private var league = 0
-    private var offset = 0
     private var hide = false
     private var current: Film? = null
     private var shown: Film? = null
 
     // ---- sports -----------------------------------------------------------------------------------------
-    private val fixtures = mutableMapOf<Int, Fixture>()
-    private var note = "Loading schedules…"
-    private var refreshing = false
 
     // ---- views ------------------------------------------------------------------------------------------
     private lateinit var root: FrameLayout
@@ -146,7 +141,6 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         when {
             page == 6 -> { page = returnPage; render(returnFocus) }
-            page == 1 -> navigate(0)
             page != 0 -> navigate(0)
             else -> Unit // Matinée is the home screen: Back on Home stays here
         }
@@ -154,7 +148,7 @@ class MainActivity : Activity() {
 
     private val refresh = object : Runnable {
         override fun run() {
-            if (!refreshing && (page == 1 || page == 3)) loadGames()
+            if (page == 3) loadGames()
             handler.postDelayed(this, 60000)
         }
     }
@@ -260,16 +254,16 @@ class MainActivity : Activity() {
     private fun closeDialogs() { /* dialogs are short-lived; nothing persistent to close */ }
 
     private fun navigate(n: Int) {
-        page = n; offset = 0; gridPage = 0; if (n != 2) { query = ""; mode = 0 }
-        render(); if (n == 1 || n == 3) loadGames()
+        page = n; gridPage = 0; heroMatch = null; if (n != 2) { query = ""; mode = 0 }
+        render(); if (n == 3) loadGames()
     }
 
     // ============================================================================================== render
     private fun render(focusTag: String? = null) {
-        stage.removeAllViews(); heroViews = null; rowsInner = null; rowItems.clear()
+        stage.removeAllViews(); heroViews = null; rowsInner = null; rowItems.clear(); sportsHero = null; heroButtons = listOf()
         listening?.unregisterCallback(nowPlaying); listening = null
         when (page) {
-            0 -> home(); 1 -> gameDay(); 2 -> cinema(); 3 -> sports(); 4 -> listeningRoom(); 5 -> apps(); 6 -> film()
+            0 -> home(); 1 -> sports(); 2 -> cinema(); 3 -> sports(); 4 -> listeningRoom(); 5 -> apps(); 6 -> film()
         }
         if (page != 6) topBar()
         focusTag?.let { t -> stage.findViewWithTag<View>(t)?.let { v -> v.post { v.requestFocus() } } }
@@ -347,7 +341,7 @@ class MainActivity : Activity() {
         viewport.clipBounds = android.graphics.Rect(0, 0, px(1280), px(290))
         val inner = FrameLayout(this).apply { clipChildren = false }
         viewport.addView(inner, FrameLayout.LayoutParams(px(1280), px(900)))
-        rowsInner = inner
+        rowsInner = inner; rowStep = 236
         val p = pool()
         val tonight = dailyShuffle(p.filter { it.streamable && it.poster != null }).sortedByDescending { it.lists == 3 }.take(24)
         val saved = dailyShuffle(p.filter { !it.streamable && it.poster != null }).take(24)
@@ -357,7 +351,7 @@ class MainActivity : Activity() {
         play.post { (stage.findViewWithTag<View>(returnFocus ?: "") ?: play).requestFocus(); returnFocus = null }
     }
 
-    private val rowStep = 236
+    private var rowStep = 236
 
     /** Scrolls the home rows so row [index] sits at the top of the viewport. */
     private fun scrollRows(index: Int) {
@@ -697,88 +691,241 @@ class MainActivity : Activity() {
     private fun blend(c: Int, keep: Float) = Color.rgb((Color.red(c) * keep).toInt(), (Color.green(c) * keep).toInt(), (Color.blue(c) * keep).toInt())
 
     // ============================================================================================== sports
+    private var games: List<Match> = emptyList()
+    private var gamesNote = ""
+    private var gamesSignature = 0
+    private var loadingGames = false
+    private var heroMatch: Match? = null
+    private var sportsHero: FrameLayout? = null
+
     private fun loadGames() {
-        if (refreshing) return
-        refreshing = true
+        if (loadingGames) return
+        loadingGames = true
         Thread {
-            val result = mutableMapOf<Int, Fixture>()
-            var missing = 0
-            for (i in 0..3) try { fetchSchedule(i)?.let { result[i] = it } } catch (e: Exception) { missing++ }
+            val result = runCatching { Sports.load() }.getOrNull()
             runOnUiThread {
+                loadingGames = false
                 if (isDestroyed || isFinishing) return@runOnUiThread
-                refreshing = false; fixtures.clear(); fixtures.putAll(result)
-                note = when (missing) {
-                    4 -> "Schedule unavailable"; 0 -> "ESPN · " + java.time.LocalTime.now(java.time.ZoneId.of("America/New_York"))
-                        .format(java.time.format.DateTimeFormatter.ofPattern("h:mm a")) + " ET"
-                    else -> "Partial schedule"
+                if (result != null && result.matches.isNotEmpty()) games = result.matches
+                gamesNote = when {
+                    result == null || result.matches.isEmpty() -> if (games.isEmpty()) "Schedules are unavailable right now." else ""
+                    result.failed > 0 -> "Some schedules didn’t load."
+                    else -> ""
                 }
-                if (page == 1 || page == 3) render(stage.findFocus()?.tag as? String)
+                val signature = games.map { listOf(it.id, it.state, it.detail, it.away.score, it.home.score) }.hashCode() + gamesNote.hashCode()
+                if (page == 3 && signature != gamesSignature) { gamesSignature = signature; render(stage.findFocus()?.tag as? String) }
+                gamesSignature = signature
             }
         }.start()
     }
 
-    private fun gameDay() {
-        setBackdrop(null, "sport3", 0.9f)
-        scrims()
-        val game = fixtures[0]?.game
-        text("ILLINOIS BASKETBALL    ·    $note", 64, 124, 700, 28, 14, gold, bold)
-        text(game?.let { it.first + " vs. " + it.second } ?: "Illinois", 60, 152, 760, 84, 52, white, serif)
-        assetImage("ill", 64, 246, 54, 54)
-        text(if (hide) "" else game?.score.orEmpty(), 133, 248, 220, 50, 28, white, bold)
-        text(game?.let { it.time + "    ·    " + it.network } ?: if (refreshing) "Checking schedule…" else "No current matchup", 64, 306, 600, 30, 18, grey)
-        button("▶  Open YouTube TV", 64, 356, 240, 46, 16) { Launch.open(this, "YouTube TV") }.tag = "gd:yttv"
-        button("All games", 316, 356, 140, 46, 16) { navigate(3) }
-        text("Around the leagues", 64, 432, 660, 34, 22, white, serif)
-        cards(visible(fixtures, who, 0).take(3).map { it.game }, 480)
-        stage.findViewWithTag<View>("gd:yttv")?.let { v -> v.post { if (stage.findFocus() == null) v.requestFocus() } }
+    private fun sportsRows(): List<Pair<String, List<Match>>> {
+        val mine = Sports.teamsFor(who)
+        val now = java.time.Instant.now()
+        val upcoming = games.filter { !it.done }
+        val yours = mine.flatMap { t ->
+            val g = games.filter { it.involves(t) }
+            // today's result (if any), then live or next game
+            g.filter { it.done && it.start > now.minusSeconds(12 * 3600) }.takeLast(1) + g.filter { !it.done }.take(2)
+        }.distinctBy { it.id }.sortedWith(compareBy<Match> { !it.live }.thenBy { it.done }.thenBy { it.start })
+        val yourIds = yours.map { it.id }.toSet()
+        val watchable = upcoming.filter { it.service != null && it.id !in yourIds }
+        return listOf(
+            "Live now" to upcoming.filter { it.live && (it.service != null || it.id in yourIds) },
+            (if (who == 0) "Your teams" else names[who] + "’s teams") to yours,
+            "NBA on your services" to watchable.filter { it.league == "NBA" && !it.live }.take(18),
+            "NFL on your services" to watchable.filter { it.league == "NFL" && !it.live }.take(18),
+            "College basketball · ranked" to watchable.filter { it.league == "NCAAM" && !it.live && (it.away.rank != null || it.home.rank != null) }.take(14),
+        ).filter { it.second.isNotEmpty() }
+    }
+
+    private fun featured(rows: List<Pair<String, List<Match>>>): Match? {
+        val mine = Sports.teamsFor(who)
+        val soon = java.time.Instant.now().plusSeconds(36 * 3600)
+        return games.firstOrNull { it.live && mine.any(it::involves) }
+            ?: games.firstOrNull { it.live && it.service != null && it.national }
+            ?: games.firstOrNull { !it.done && it.start < soon && mine.any(it::involves) }
+            ?: rows.flatMap { it.second }.firstOrNull { !it.done && !it.regional }
+            ?: rows.firstOrNull()?.second?.firstOrNull()
     }
 
     private fun sports() {
-        setBackdrop(null, "sport3", 0.45f)
-        scrims(1.1f)
-        text("SPORTS    ·    " + names[who].uppercase(), 64, 100, 600, 28, 14, gold, bold)
-        text("Game night", 60, 126, 660, 70, 48, white, serif)
-        text(listOf("Illinois   ·   Knicks   ·   Bulls   ·   Bears", "Illinois   ·   Knicks", "Illinois   ·   Bulls   ·   Bears")[who], 64, 196, 930, 30, 18, grey)
-        listOf("My games", "College", "NBA", "NFL").forEachIndexed { i, s ->
-            button(s, 64 + i * 140, 244, 128, 40, 15, league == i) { league = i; offset = 0; render("league:$i") }.tag = "league:$i"
+        setBackdrop(null)
+        val hero = add(FrameLayout(this), 0, 0, 1280, 720)
+        sportsHero = hero
+        if (games.isEmpty()) {
+            hero.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(color("#1F2A3A"), color(ink)))
+            text("SPORTS", 64, 300, 1152, 28, 15, gold, bold, hero).gravity = Gravity.CENTER
+            text(if (loadingGames || gamesNote.isEmpty()) "Finding tonight’s games…" else gamesNote, 64, 330, 1152, 60, 40, white, serif, hero).gravity = Gravity.CENTER
+            if (!loadingGames) loadGames()
+            return
         }
-        button(if (hide) "Show scores" else "Hide scores", 640, 244, 160, 40, 15) { hide = !hide; prefs.edit().putBoolean("hide", hide).apply(); render("hide") }.tag = "hide"
-        button("Illinois game day  ›", 812, 244, 210, 40, 15) { navigate(1) }
-        button(if (refreshing) "Refreshing…" else "Refresh", 1034, 244, 140, 40, 15) { loadGames() }
-        text("Live & upcoming    ·    $note", 64, 330, 900, 34, 21, white, serif)
-        val rows = visible(fixtures, who, league)
-        if (rows.size > 3) button(if (offset == 0) "More  ›" else "‹  Back", 1074, 328, 120, 38, 14) { offset = if (offset == 0) 3 else 0; render() }
-        if (rows.size <= 3) offset = 0
-        cards(rows.drop(offset).take(3).map { it.game }, 380)
-        stage.findViewWithTag<View>("league:$league")?.let { v -> v.post { if (stage.findFocus() == null) v.requestFocus() } }
+        val rows = sportsRows()
+        val lead = heroMatch?.let { h -> games.firstOrNull { it.id == h.id } } ?: featured(rows)
+        lead?.let { fillSportsHero(it) }
+
+        val viewport = add(FrameLayout(this), 0, 408, 1280, 312)
+        viewport.clipBounds = android.graphics.Rect(0, 0, px(1280), px(312))
+        val inner = FrameLayout(this).apply { clipChildren = false }
+        viewport.addView(inner, FrameLayout.LayoutParams(px(1280), px(rows.size * sportsStep + 200)))
+        rowsInner = inner; rowStep = sportsStep
+        rows.forEachIndexed { r, (title, items) -> matchRow(inner, r, title, items) }
+        if (gamesNote.isNotEmpty()) text(gamesNote, 700, 380, 516, 24, 13, muted).gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        stage.post { if (stage.findFocus() == null) stage.findViewWithTag<View>("hero:play")?.requestFocus() }
     }
 
-    private fun assetImage(id: String, x: Int, y: Int, w: Int, h: Int) = add(ImageView(this), x, y, w, h).apply {
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        if (id.isNotEmpty()) runCatching { assets.open("$id.img").use { setImageBitmap(BitmapFactory.decodeStream(it)) } }
+    private val sportsStep = 178
+
+    private fun matchRow(parent: FrameLayout, index: Int, title: String, items: List<Match>) {
+        val y = index * sportsStep + 12
+        text(title, 64, y, 900, 28, 18, white, bold, parent)
+        val scroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; clipToPadding = false }
+        val strip = LinearLayout(this).apply { clipChildren = false; clipToPadding = false; setPadding(px(64), px(12), px(64), px(14)) }
+        scroll.addView(strip)
+        items.forEachIndexed { i, m ->
+            lateinit var card: FrameLayout
+            card = matchCard(m, "sp:$index:$i") { scrollRows(index); reveal(scroll, card); rowMemory[index] = i; showMatch(m) }
+            rowKeys(card, index, i)
+            strip.addView(card, LinearLayout.LayoutParams(px(244), px(128)).apply { rightMargin = px(16) })
+        }
+        add(scroll, 0, y + 22, 1280, 160, parent)
     }
 
-    private fun cards(items: List<Game>, y: Int) {
-        if (items.isEmpty()) text(if (refreshing) "Loading games…" else "No games scheduled  ·  $note", 64, y, 1100, 60, 19, grey)
-        items.forEachIndexed { i, g ->
-            val x = 64 + i * 388
-            val v = add(View(this), x, y, 370, 176)
-            v.contentDescription = g.first + " vs " + g.second + " on " + g.network
-            v.background = rounded("#CC1E1C22", 12); v.isFocusable = true
-            v.setOnFocusChangeListener { _, f ->
-                v.background = rounded(if (f) "#F21E1C22" else "#CC1E1C22", 12, if (f) white else null)
-                v.animate().scaleX(if (f) 1.04f else 1f).scaleY(if (f) 1.04f else 1f).setDuration(140).start()
-            }
-            v.setOnClickListener { Launch.open(this, "YouTube TV") }
-            text(g.league.uppercase(), x + 18, y + 12, 110, 24, 13, gold, bold)
-            text(g.time, x + 130, y + 12, 226, 24, 14, grey).gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            listOf(g.first, g.second).forEachIndexed { j, name ->
-                val yy = y + 46 + j * 44
-                assetImage(if (j == 0) g.a else g.b, x + 18, yy, 36, 36)
-                text(name, x + 66, yy, 210, 36, 20, white, bold)
-                if (!hide && g.score.isNotEmpty()) text(g.score.split(" – ")[j], x + 290, yy, 62, 36, 21, white, bold).gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            }
-            text(g.network + "    ·    Open YouTube TV", x + 18, y + 140, 340, 24, 14, muted)
+    /** Darkened team colour, so white type and logos always read on it. */
+    private fun teamTone(c: Int, maxValue: Float = 0.5f): Int {
+        val hsv = FloatArray(3).also { Color.colorToHSV(c, it) }
+        hsv[2] = hsv[2].coerceAtMost(maxValue); hsv[1] = hsv[1].coerceAtMost(0.85f)
+        return Color.HSVToColor(hsv)
+    }
+
+    private fun withAlpha(c: Int, a: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
+
+    private fun logo(side: Side, x: Int, y: Int, size: Int, parent: ViewGroup, source: Int = 200, fade: Boolean = true) =
+        add(ImageView(this), x, y, size, size, parent).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            Images.load(this, side.logo(source), px(size), px(size), fade = fade, alpha = true)
+        }
+
+    private fun scoreLine(m: Match) = if (hide && (m.live || m.done)) "" else "${m.away.score}  –  ${m.home.score}"
+
+    private fun matchCard(m: Match, tag: String, onFocus: () -> Unit): FrameLayout {
+        val card = FrameLayout(this)
+        card.background = rounded("#1C1B21", 12)
+        card.outlineProvider = ViewOutlineProvider.BACKGROUND; card.clipToOutline = true
+        card.addView(View(this).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(withAlpha(teamTone(m.away.color, 0.6f), 0xD0), withAlpha(teamTone(m.away.color), 0x30), 0x00000000,
+                    withAlpha(teamTone(m.home.color), 0x30), withAlpha(teamTone(m.home.color, 0.6f), 0xD0)))
+        }, FrameLayout.LayoutParams(-1, -1))
+        logo(m.away, 14, 14, 58, card, 120)
+        logo(m.home, 172, 14, 58, card, 120)
+        text(m.away.abbr, 8, 76, 70, 20, 13, white, bold, card).gravity = Gravity.CENTER
+        text(m.home.abbr, 166, 76, 70, 20, 13, white, bold, card).gravity = Gravity.CENTER
+        val (big, small, smallInk) = when {
+            m.live -> Triple(scoreLine(m).replace("  ", "").ifEmpty { "LIVE" }, m.detail, "#FF6B5E")
+            m.done -> Triple(scoreLine(m).replace("  ", "").ifEmpty { "Final" }, if (hide) "" else "Final", muted)
+            else -> Triple(Sports.time(m), Sports.day(m), grey)
+        }
+        val bigText: CharSequence = if (!m.live && !m.done) android.text.SpannableString(big).apply {
+            setSpan(android.text.style.RelativeSizeSpan(0.5f), big.length - 3, big.length, 0) } else big
+        text("", 72, 22, 100, 32, if (big.length > 6 && (m.live || m.done)) 19 else 23, white, bold, card).apply { text = bigText; gravity = Gravity.CENTER; maxLines = 1 }
+        text(small, 70, 54, 104, 18, 12, smallInk, bold, card).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val channel = m.networks.firstOrNull().orEmpty()
+        val where = when { m.regional -> "$channel · regional"; m.service != null && !channel.equals(m.service, true) -> "$channel · ${m.service}"
+            else -> channel.ifEmpty { "TV TBD" } }
+        card.addView(View(this).apply { setBackgroundColor(color("#59000000")) },
+            FrameLayout.LayoutParams(-1, px(26), Gravity.BOTTOM))
+        text((if (m.live) "●  " else "") + where, 12, 103, 220, 22, 12, if (m.service != null) grey else muted, bold, card).apply {
+            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            if (m.live) setTextColor(color("#FFB4AC"))
+        }
+        card.foreground = rounded("#00000000", 12)
+        card.tag = tag; card.isFocusable = true
+        card.contentDescription = "${m.away.full} at ${m.home.full}, $where"
+        card.setOnClickListener { watchMatch(m) }
+        card.setOnFocusChangeListener { _, f ->
+            card.foreground = rounded("#00000000", 12, if (f) white else null)
+            card.animate().scaleX(if (f) 1.08f else 1f).scaleY(if (f) 1.08f else 1f)
+                .translationZ(if (f) px(14).toFloat() else 0f).setDuration(160).start()
+            if (f) onFocus()
+        }
+        return card
+    }
+
+    private val matchUpdate = Runnable { heroMatch?.let { fillSportsHero(it) } }
+
+    private fun showMatch(m: Match) {
+        if (heroMatch?.id == m.id) return
+        heroMatch = m
+        handler.removeCallbacks(matchUpdate); handler.postDelayed(matchUpdate, 130)
+    }
+
+    private fun watchMatch(m: Match) {
+        val app = m.service ?: "YouTube TV"
+        if (!Launch.open(this, app)) toast("$app isn’t installed on this TV")
+    }
+
+    /** The big matchup at the top: team colours, oversized logos, time or score, and where to watch. */
+    private fun fillSportsHero(m: Match) {
+        val hero = sportsHero ?: return
+        heroMatch = m
+        hero.removeAllViews()
+        val a = teamTone(m.away.color, 0.55f); val h = teamTone(m.home.color, 0.55f)
+        hero.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(a, blend(a, 0.55f), color("#151419"), blend(h, 0.55f), h))
+        // Oversized watermark logos bleeding off the edges
+        logo(m.away, -170, 0, 540, hero, 500, fade = false).alpha = 0.10f
+        logo(m.home, 910, 0, 540, hero, 500, fade = false).alpha = 0.10f
+        hero.addView(View(this).apply { background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(color("#990E0D10"), 0x000E0D10, 0x000E0D10, color("#E60E0D10"), color(ink))) }, FrameLayout.LayoutParams(-1, -1))
+
+        val eyebrow = listOfNotNull(
+            if (m.live) "●  LIVE" else null,
+            m.note.takeIf { it.isNotBlank() && it.length < 40 }?.uppercase(),
+            when (m.league) { "NCAAM" -> "COLLEGE BASKETBALL"; else -> m.league },
+            if (Sports.teamsFor(who).any(m::involves)) "YOUR TEAM" else null,
+        ).joinToString("   ·   ")
+        text(eyebrow, 64, 100, 1152, 24, 14, if (m.live) "#FF8A80" else gold, bold, hero).gravity = Gravity.CENTER
+
+        for ((side, x) in listOf(m.away to 80, m.home to 870)) {
+            logo(side, x + 90, 134, 150, hero, 400)
+            text(side.label, x, 290, 330, 40, 30, white, serif, hero).apply { gravity = Gravity.CENTER; maxLines = 1
+                setAutoSizeTextTypeUniformWithConfiguration(px(18), px(30), 1, TypedValue.COMPLEX_UNIT_PX) }
+            text(side.record, x, 328, 330, 22, 15, grey, regular, hero).gravity = Gravity.CENTER
+        }
+
+        val (big, small) = when {
+            m.live -> (scoreLine(m).ifEmpty { "LIVE" }) to m.detail
+            m.done -> (scoreLine(m).ifEmpty { "Final" }) to (if (hide) "Scores hidden" else "Final")
+            else -> Sports.time(m) to Sports.day(m)
+        }
+        text(small.uppercase(), 420, 140, 440, 24, 16, if (m.live) "#FF8A80" else gold, bold, hero).gravity = Gravity.CENTER
+        text(big, 420, 166, 440, 72, 60, white, bold, hero).apply { gravity = Gravity.CENTER; maxLines = 1
+            setAutoSizeTextTypeUniformWithConfiguration(px(30), px(60), 2, TypedValue.COMPLEX_UNIT_PX) }
+
+        val channels = m.networks.take(3).joinToString(" · ").ifEmpty { "TV to be announced" }
+        val availability = when {
+            m.regional -> "$channels · regional, may not air here"
+            m.service != null && m.networks.any { it.equals(m.service, true) || it.contains(m.service!!, true) } -> "Streaming on ${m.service}"
+            m.service != null -> "$channels  —  on your ${m.service}"
+            m.national -> "$channels  —  may not be on your services"
+            else -> "$channels  —  local broadcast"
+        }
+        text(availability, 420, 270, 440, 22, 15, if (m.service != null) grey else muted, regular, hero).gravity = Gravity.CENTER
+
+        val label = "▶  " + (if (m.service != null) "Watch on ${m.service}" else "Open YouTube TV")
+        val w1 = textWidth(label, 16) + 48
+        val w2 = 150
+        val x0 = 640 - (w1 + 12 + w2) / 2
+        val play = button(label, x0, 318, w1, 46, 16, parent = hero) { watchMatch(m) }
+        play.tag = "hero:play"
+        val toggle = button(if (hide) "Show scores" else "Hide scores", x0 + w1 + 12, 318, w2, 46, 15, parent = hero) {
+            hide = !hide; prefs.edit().putBoolean("hide", hide).apply(); render("hero:hide")
+        }
+        toggle.tag = "hero:hide"
+        for (b in listOf(play, toggle)) b.setOnKeyListener { _, code, e ->
+            if (e.action == KeyEvent.ACTION_DOWN && code == KeyEvent.KEYCODE_DPAD_DOWN) {
+                rowItems.firstOrNull()?.let { it.getOrNull(rowMemory[0] ?: 0) ?: it.firstOrNull() }?.requestFocus(); true
+            } else false
         }
     }
 
@@ -786,7 +933,7 @@ class MainActivity : Activity() {
     private fun profileMenu() {
         AlertDialog.Builder(this).setTitle("Who’s watching?")
             .setItems(names.mapIndexed { i, n -> n + "    " + handles.getOrElse(i) { "" } }.toTypedArray()) { _, i ->
-                who = i; offset = 0; gridPage = 0; query = ""; mode = 0; league = 0; current = null
+                who = i; gridPage = 0; query = ""; mode = 0; current = null; heroMatch = null
                 prefs.edit().putInt("profile", who).apply(); render()
             }.show()
     }

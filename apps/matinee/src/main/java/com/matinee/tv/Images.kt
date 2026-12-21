@@ -13,7 +13,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 
 /**
- * Small image loader sized for a 2 GB TV: decoded bitmaps live in a byte-bounded LRU (RGB_565, downsampled to
+ * Small image loader sized for a 2 GB TV: decoded bitmaps live in a byte-bounded LRU (RGB_565, or ARGB for logos; downsampled to
  * the view size) and downloads are cached on disk, so each poster/backdrop is fetched once.
  */
 object Images {
@@ -31,14 +31,14 @@ object Images {
     }
 
     /** Loads [url] into [view] at about [w]×[h] pixels; [done] reports whether an image arrived. */
-    fun load(view: ImageView, url: String?, w: Int, h: Int, fade: Boolean = true, done: ((Boolean) -> Unit)? = null) {
+    fun load(view: ImageView, url: String?, w: Int, h: Int, fade: Boolean = true, alpha: Boolean = false, done: ((Boolean) -> Unit)? = null) {
         view.tag = url
         if (url == null) { view.setImageDrawable(null); done?.invoke(false); return }
-        memory.get("$url@$w")?.let { view.setImageBitmap(it); done?.invoke(true); return }
+        memory.get("$url@$w$alpha")?.let { view.setImageBitmap(it); done?.invoke(true); return }
         view.setImageDrawable(null)
         pool.execute {
-            val bitmap = runCatching { decode(fetch(url), w, h) }.getOrNull()
-            if (bitmap != null) memory.put("$url@$w", bitmap)
+            val bitmap = runCatching { decode(fetch(url), w, h, alpha) }.getOrNull()
+            if (bitmap != null) memory.put("$url@$w$alpha", bitmap)
             main.post {
                 if (view.tag != url) return@post
                 if (bitmap != null) {
@@ -66,13 +66,13 @@ object Images {
         return file
     }
 
-    private fun decode(file: File, w: Int, h: Int): Bitmap? {
+    private fun decode(file: File, w: Int, h: Int, alpha: Boolean): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         var sample = 1
         while (bounds.outWidth / (sample * 2) >= w && bounds.outHeight / (sample * 2) >= h) sample *= 2
         return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply {
-            inSampleSize = sample; inPreferredConfig = Bitmap.Config.RGB_565
+            inSampleSize = sample; inPreferredConfig = if (alpha) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
         })
     }
 

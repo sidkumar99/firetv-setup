@@ -146,6 +146,10 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
    - Images come from images.justwatch.com at runtime, cached in memory (24 MB) and on disk (≤120 MB, `cacheDir/img`).
    - Deep links verified: Prime Video (detail page), HBO Max (profile picker, then the film). **Netflix unverified** —
      its screen is FLAG_SECURE, so the owner has to look. YouTube TV has no film links: it opens the app.
+   - Sports page (v0.6): ESPN public scoreboards (no key) for NBA (7 days), NFL (this + next week), ranked college
+     basketball (today/tomorrow) and the household teams' schedules; full ESPN logos (500-dark via the combiner),
+     team colours. Networks map to apps in `Sports.serviceFor` (YouTube TV base channels, Prime Video, Netflix, HBO Max).
+     Overlapping Sunday CBS/Fox NFL games are flagged regional. Today refreshes every minute while the page is open, later days every 30 min.
    - Spotify Listening Room works (notification access granted, ROLLBACK #30): art, title/artist/album, progress, album-tinted background.
    - Remaining: a day of real use, then the HomeGuard health check.
 

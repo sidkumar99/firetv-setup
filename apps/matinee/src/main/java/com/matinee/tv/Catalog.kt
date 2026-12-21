@@ -78,4 +78,3 @@ private fun parse(o: JSONObject): Film {
 val profiles = listOf("Together", "Profile A", "Profile B")
 val accounts = listOf("Household", "First profile", "Second profile")
 
-data class Game(val league: String, val first: String, val second: String, val a: String, val b: String, val score: String, val time: String, val network: String)
