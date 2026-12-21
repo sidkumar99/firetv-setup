@@ -642,7 +642,12 @@ class MainActivity : Activity() {
         val art: Bitmap? = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
         if (session != null && meta != null) {
             listening = session; session.registerCallback(nowPlaying, handler)
-            val tint = art?.let { Bitmap.createScaledBitmap(it, 1, 1, true).getPixel(0, 0) } ?: color("#3A2A35")
+            val tint = art?.let { Bitmap.createScaledBitmap(it, 1, 1, true).getPixel(0, 0) }?.let { c ->
+                // Keep the album's hue but never let a pale cover wash out the page: cap brightness, add a little colour
+                val hsv = FloatArray(3).also { Color.colorToHSV(c, it) }
+                hsv[2] = hsv[2].coerceAtMost(0.42f); hsv[1] = hsv[1].coerceAtMost(0.55f)
+                Color.HSVToColor(hsv)
+            } ?: color("#3A2A35")
             setBackdrop(null)
             add(View(this), 0, 0, 1280, 720).background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(blend(tint, 0.85f), blend(tint, 0.45f), color(ink)))
