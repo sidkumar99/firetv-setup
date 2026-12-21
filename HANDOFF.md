@@ -124,10 +124,10 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
 
 ## 5. Open items / next steps (in recommended order)
 
-1. **Finish the home row.** Reorder the first row to **YouTube TV, Netflix, HBO Max, Prime Video, YouTube**
+1. ✅ **Done 2026-12-20** (ROLLBACK #24) — ~~**Finish the home row.** Reorder the first row to **YouTube TV, Netflix, HBO Max, Prime Video, YouTube**
    (currently HBO Max, YouTube, YouTube TV, Netflix, Prime Video). Long-press a card (real hold:
    `./tv.sh hold 1.5`) › Reorder. Rename that category from "Sports" to "Favorites" and delete the now-empty old
-   "Favorites" category (it shows a stray "Manage apps" card below the row).
+   "Favorites" category (it shows a stray "Manage apps" card below the row).~~
 2. **Finish SmartTube:** SponsorBlock — Intro/Interaction/Self-promo/Non-music → Only skip; Endcards/Preview/
    Interesting point/Filler → Do nothing. Player — allow AV1/VP9 up to 4K60 (hardware-decoded), AFR off.
    UI — hide Shorts and unneeded sections. Owner must sign in to their Google account themselves.
@@ -156,7 +156,11 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
 - `./tv.sh key up down left right ok back home menu settings` (or `KEYCODE_*`); `./tv.sh shot NAME [width]`
   saves a screenshot to `screenshots/NAME.png`; `./tv.sh ui` / `./tv.sh find "Label"` dump the UI via
   `uiautomator` and press down until that label is focused; `./tv.sh hold [secs]` = real long-press on OK.
-  **Update the `/dev/input/eventN` in `hold` after reboots** (it was event7).
+  `hold` now finds the remote's `/dev/input/eventN` by name (it moved event7 → event8 after a reboot).
+- **Projectivy menu navigation:** send D-pad keys with `KD=1.0` (≥1 s apart). At the default 0.6 s, focus
+  stalled on **Uninstall** in the app long-press menu. In that menu, Reorder is 4× UP from "App settings" (wraps).
+  Text fields: `input text` fills the field, then press Back once to open the Fire keyboard and choose **Next** to save.
+- `logs/bench_home.sh` runs `logcat -c` — do the `grep fallback` HomeGuard health check **before** benchmarking.
 - Possible (unconfirmed) link: the accessibility stall in §3.4 happened during heavy `uiautomator dump` use.
   A single dump didn't reproduce it, but prefer screenshots when you can, and re-test HOME after menu automation.
 - Opening Fire OS Settings: Projectivy ⚙ › Android settings (HomeGuard keeps it open). Don't remove HomeGuard's

@@ -124,8 +124,8 @@ Paramount+, Apple TV, Sling, Xfinity, Tubi, Pluto, Twitch, Spotify, **Projectivy
 | | Image transition | **Fade** (was Zoom) |
 | | Update frequency | **5:00 min** (was ~1 min) |
 | | Picture adjustment | Saturation −1 step, contrast +1 step, **brightness −15**, shadow overlay +5 steps, blur 0 |
-| Categories (content) | Row 1 (named "Sports") | HBO Max, YouTube, YouTube TV, Netflix, Prime Video — **to reorder** to YouTube TV, Netflix, HBO Max, Prime Video, YouTube, and rename to "Favorites" |
-| | "Favorites" category | **Empty** — to delete |
+| Categories (content) | Row 1 **"Favorites"** (renamed from "Sports") | **YouTube TV, Netflix, HBO Max, Prime Video, YouTube** |
+| | Old empty "Favorites" category | **Deleted** (no more stray "Manage apps" card) |
 | | Other categories | Inputs, TV Apps, Mobile Apps, Settings, Display *(auto)* |
 
 Premium-only (not purchased): video / custom media wallpaper, custom Wikimedia search, icon packs, themes, fonts.
