@@ -128,9 +128,9 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
    (currently HBO Max, YouTube, YouTube TV, Netflix, Prime Video). Long-press a card (real hold:
    `./tv.sh hold 1.5`) › Reorder. Rename that category from "Sports" to "Favorites" and delete the now-empty old
    "Favorites" category (it shows a stray "Manage apps" card below the row).~~
-2. **Finish SmartTube:** SponsorBlock — Intro/Interaction/Self-promo/Non-music → Only skip; Endcards/Preview/
+2. ✅ **Done 2026-12-20** except Google sign-in and the optional section cull — ~~**Finish SmartTube:** SponsorBlock — Intro/Interaction/Self-promo/Non-music → Only skip; Endcards/Preview/
    Interesting point/Filler → Do nothing. Player — allow AV1/VP9 up to 4K60 (hardware-decoded), AFR off.
-   UI — hide Shorts and unneeded sections. Owner must sign in to their Google account themselves.
+   UI — hide Shorts and unneeded sections. Owner must sign in to their Google account themselves.~~
 3. **Check HomeGuard health** after a day of real use:
    `adb logcat -d -s HomeGuard | grep fallback` — any hits mean accessibility missed events; investigate cause.
 4. **Ambient mode (Phase 6):** recommended **Aerial Views** (open-source, streams Apple aerials, no local storage)
@@ -160,6 +160,8 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
 - **Projectivy menu navigation:** send D-pad keys with `KD=1.0` (≥1 s apart). At the default 0.6 s, focus
   stalled on **Uninstall** in the app long-press menu. In that menu, Reorder is 4× UP from "App settings" (wraps).
   Text fields: `input text` fills the field, then press Back once to open the Fire keyboard and choose **Next** to save.
+- SmartTube option dialogs: keyboard focus does **not** start on the selected radio — read `checked="true"` from a
+  `uiautomator dump` instead of trusting focus. `uiautomator` also lags panel animations; trust screenshots if they disagree.
 - `logs/bench_home.sh` runs `logcat -c` — do the `grep fallback` HomeGuard health check **before** benchmarking.
 - Possible (unconfirmed) link: the accessibility stall in §3.4 happened during heavy `uiautomator dump` use.
   A single dump didn't reproduce it, but prefer screenshots when you can, and re-test HOME after menu automation.

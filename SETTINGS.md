@@ -135,6 +135,9 @@ Premium-only (not purchased): video / custom media wallpaper, custom Wikimedia s
 | Setting | Value |
 |---|---|
 | Version / package | 32.99 stable, `org.smarttube.stable` (official GitHub; hash + signer verified) |
-| SponsorBlock | Enabled; **Sponsor → Only skip**. Other categories still at defaults (planned: intro / interaction / self-promo / non-music → Only skip; endcards / preview / highlight / filler → Do nothing) |
-| Player, UI, AFR | Defaults — **not yet configured** (plan: AV1/VP9 up to 4K60, AFR off, hide Shorts) |
+| SponsorBlock | Enabled. **Only skip:** Sponsor, Intro, Interaction reminder, Self-promotion, Non-music. **Do nothing:** Endcards, Preview/recap, Interesting point, Filler |
+| Player › Video presets | **(4K) 2160p 60fps av01+hdr** (was Disabled/auto). Verified HW AV1 decode at 3840×2160 (25 fps test video; 4K60 not yet stress-tested) |
+| Auto Frame Rate | Off *(default — no 24 Hz panel mode)* |
+| General › Set-up sections | **Shorts off**; Home, Kids, Sports, LIVE, Gaming, News, Music, Channels, Subscriptions, History, Playlists, My videos on; Notifications, Trending off *(defaults)* |
+| General › Hide content | **Hide shorts everywhere ON** (Hide shorts from Subscriptions was already on) |
 | Account | Not signed in (owner must do it) |
