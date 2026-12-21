@@ -7,3 +7,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "firetv-apps"
 include(":homeguard")
+include(":matinee")
