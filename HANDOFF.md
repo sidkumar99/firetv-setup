@@ -133,9 +133,9 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
    UI — hide Shorts and unneeded sections. Owner must sign in to their Google account themselves.~~
 3. **Check HomeGuard health** after a day of real use:
    `adb logcat -d -s HomeGuard | grep fallback` — any hits mean accessibility missed events; investigate cause.
-4. **Ambient mode (Phase 6):** recommended **Aerial Views** (open-source, streams Apple aerials, no local storage)
+4. 🟡 **Installed 2026-12-20, timeouts pending** — ~~**Ambient mode (Phase 6):** recommended **Aerial Views** (open-source, streams Apple aerials, no local storage)
    from its official GitHub; set as screensaver via `settings put secure screensaver_components …`
-   (current: `com.amazon.ftv.screensaver/.app.services.ScreensaverService`).
+   (current: `com.amazon.ftv.screensaver/.app.services.ScreensaverService`).~~ Aerial Views runs; remaining: set `screen_off_timeout` < `sleep_timeout` (see SETTINGS.md). Paintings / pixel-art / photography collections aren't in its built-in sources; add later through "Custom feeds" or the Phase 7 app. Its "Projectivy Integration" can feed these videos to Projectivy live wallpapers (needs Premium).
 5. Optional: turn off Live TV channel sync for Tubi/Pluto/Sling/Peacock (Settings › Live TV).
 6. **Custom app (Phase 7, not started):** Kotlin + Compose for TV (tv-material 1.1.0) in `apps/` as a new module;
    minSdk 28, 32-bit device. First slice: Letterboxd watchlist import (CSV export or RSS) + streaming availability
@@ -160,6 +160,9 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
 - **Projectivy menu navigation:** send D-pad keys with `KD=1.0` (≥1 s apart). At the default 0.6 s, focus
   stalled on **Uninstall** in the app long-press menu. In that menu, Reorder is 4× UP from "App settings" (wraps).
   Text fields: `input text` fills the field, then press Back once to open the Fire keyboard and choose **Next** to save.
+- **Timeouts:** `secure sleep_timeout` puts the TV to SLEEP (screen off), not the screensaver. To test the screensaver, lower
+  `system screen_off_timeout` (e.g. 60000) and keep `sleep_timeout` larger; `service call dreams 1` and Somnambulator don't work here.
+- SmartTube is abandoned at the owner's request (left installed, configured as in SETTINGS.md); don't spend more time on it.
 - SmartTube option dialogs: keyboard focus does **not** start on the selected radio — read `checked="true"` from a
   `uiautomator dump` instead of trusting focus. `uiautomator` also lags panel animations; trust screenshots if they disagree.
 - `logs/bench_home.sh` runs `logcat -c` — do the `grep fallback` HomeGuard health check **before** benchmarking.

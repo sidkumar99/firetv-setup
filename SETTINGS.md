@@ -86,8 +86,8 @@ HDMI inputs and Composite have their own (untouched) picture profiles.
 |---|---|
 | `window_animation_scale` / `transition_animation_scale` | **0.5** / **0.5** |
 | `animator_duration_scale` | default (1.0) — kept so Projectivy motion stays smooth |
-| Screensaver | Amazon `com.amazon.ftv.screensaver` *(default; to be replaced by Aerial Views)* |
-| Screensaver after / screen off after | `sleep_timeout` 840000 ms (14 min) / `screen_off_timeout` 900000 ms (15 min) *(default)* |
+| Screensaver | **Aerial Views 1.9.1** (`com.neilturner.aerialviews/.ui.screensaver.DreamActivity`, both `screensaver_components` and `screensaver_default_component`). Sources: Apple (139 videos, **4K HEVC SDR**) + Amazon ambient (85 videos: space, beach, nature, city, sea, **4K HEVC**). Streams, no local storage |
+| Timeouts | `system screen_off_timeout` 900000 (15 min) = **when the screensaver starts** (Android "nap"); `secure sleep_timeout` 840000 (14 min) = **when the TV sleeps**. ⚠ Because sleep (14) < screensaver (15), the TV naps and sleeps at the same moment, so the screensaver is never visible. Fix pending owner choice |
 | Heads-up notifications | On *(default — candidate to turn off)* |
 | Background-restricted (`RUN_ANY_IN_BACKGROUND ignore`) | **Tubi, Pluto, Twitch, Peacock, Sling, Xfinity, Paramount+, Hulu, Disney+, Apple TV** |
 | Unrestricted | Netflix, HBO Max, Prime Video, YouTube, YouTube TV, Spotify, SmartTube, Projectivy |
