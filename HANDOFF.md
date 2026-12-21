@@ -133,7 +133,7 @@ and darkened, light shadow overlay. Screenshots `78_home_v1`, `98_home_v2`.
    UI — hide Shorts and unneeded sections. Owner must sign in to their Google account themselves.~~
 3. **Check HomeGuard health** after a day of real use:
    `adb logcat -d -s HomeGuard | grep fallback` — any hits mean accessibility missed events; investigate cause.
-4. 🟡 **Installed 2026-12-20; timeouts set 5 → 30 min; one real idle test still to confirm** — ~~**Ambient mode (Phase 6):** recommended **Aerial Views** (open-source, streams Apple aerials, no local storage)
+4. ✅ **Done 2026-12-21** — Aerial Views verified end-to-end: started by itself after 5 min idle, 4K HEVC on the HW decoder; TV sleeps at 30 min — ~~**Ambient mode (Phase 6):** recommended **Aerial Views** (open-source, streams Apple aerials, no local storage)
    from its official GitHub; set as screensaver via `settings put secure screensaver_components …`
    (current: `com.amazon.ftv.screensaver/.app.services.ScreensaverService`).~~ Aerial Views runs; remaining: set `screen_off_timeout` < `sleep_timeout` (see SETTINGS.md). Paintings / pixel-art / photography collections aren't in its built-in sources; add later through "Custom feeds" or the Phase 7 app. Its "Projectivy Integration" can feed these videos to Projectivy live wallpapers (needs Premium).
 5. Optional: turn off Live TV channel sync for Tubi/Pluto/Sling/Peacock (Settings › Live TV).
